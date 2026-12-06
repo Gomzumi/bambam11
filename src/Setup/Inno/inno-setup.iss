@@ -10,6 +10,7 @@ AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppPublisher=Frank Skare (stax76)
 ArchitecturesInstallIn64BitMode=x64
+MinVersion=10.0
 Compression=lzma2
 DefaultDirName={autopf}\{#MyAppName}
 OutputBaseFilename=mpv.net-v{#MyAppVersion}-setup-x64

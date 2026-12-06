@@ -52,8 +52,8 @@ Installation
 
 #### Requirements
 
-1. Windows 10 or higher.
-2. [.NET Desktop Runtime 10.0](https://dotnet.microsoft.com/en-us/download/dotnet/10.0)
+1. Windows 10 or Windows 11 (x64).
+2. [.NET Desktop Runtime 11.0](https://dotnet.microsoft.com/en-us/download/dotnet/11.0)
 
 Internet streaming requires:
 

@@ -1,0 +1,99 @@
+name: mpvnet build
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v7.1.2.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    name: Windows build
+    runs-on: windows-latest
+    env:
+      OUT: src\MpvNet.Windows\bin\Release
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up .NET 11 SDK
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '11.0.x'
+
+      - name: Add msbuild to PATH
+        uses: microsoft/setup-msbuild@v3
+
+      - name: Build
+        shell: cmd
+        run: |
+          cd src
+          msbuild MpvNet.sln -restore -m -p:Configuration=Release
+
+      - name: Create .mo files for localization
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Install-Package Gettext.Tools -Force | Out-Null
+          $env:Path = ((Get-Package Gettext.Tools).Source | Split-Path) + '\tools\bin;' + $env:Path
+          foreach ($po in Get-ChildItem lang/po -Filter *.po) {
+            $dir = "$env:OUT/Locale/$($po.BaseName)/LC_MESSAGES"
+            New-Item -ItemType Directory -Force -Path $dir | Out-Null
+            msgfmt --output-file="$dir/mpvnet.mo" $po.FullName
+            if ($LastExitCode) { throw "msgfmt failed for $($po.Name)" }
+          }
+
+      - name: Download libmpv (newest zhongfly/mpv-winbuild x86_64 dev build)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $rel = Invoke-RestMethod -Headers @{ Authorization = "Bearer $env:GH_TOKEN" } `
+                   https://api.github.com/repos/zhongfly/mpv-winbuild/releases/latest
+          $asset = $rel.assets | Where-Object { $_.name -match '^mpv-dev-x86_64-\d{8}-git-[0-9a-f]+\.7z$' } | Select-Object -First 1
+          if (-not $asset) { throw "No mpv-dev-x86_64 asset in release $($rel.tag_name)" }
+          Write-Host "libmpv: $($asset.name)"
+          Invoke-WebRequest $asset.browser_download_url -OutFile libmpv.7z
+          7z x -y libmpv.7z -olibmpv | Out-Null
+          Copy-Item libmpv/libmpv-2.dll $env:OUT -ErrorAction Stop
+
+      - name: Download MediaInfo
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Invoke-WebRequest https://mediaarea.net/download/binary/libmediainfo0/26.10/MediaInfo_DLL_26.10_Windows_x64_WithoutInstaller.7z -OutFile MediaInfo.7z
+          7z x -y MediaInfo.7z -oMediaInfo | Out-Null
+          Copy-Item MediaInfo/MediaInfo.dll $env:OUT -ErrorAction Stop
+
+      - name: Download mpvnet.com
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Invoke-WebRequest https://github.com/mpvnet-player/file-host/releases/download/tag/mpvnet.com.txt -OutFile "$env:OUT/mpvnet.com"
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Remove-Item "$env:OUT/*.pdb" -ErrorAction SilentlyContinue
+          Compress-Archive -Path "$env:OUT/*" -DestinationPath mpv.net-win64.zip
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: mpv.net-win64
+          path: mpv.net-win64.zip
+
+      - name: Create GitHub release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          gh release create "$env:TAG" mpv.net-win64.zip --title "$env:TAG" --target "$env:GITHUB_SHA" --generate-notes
+          if ($LastExitCode) { throw "gh release create failed" }
